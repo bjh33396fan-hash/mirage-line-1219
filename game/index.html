@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MIRAGE LINE — 8 sorties, 36 mirage gates, 24 thermals, 6 oasis strips</title>
+<meta name="description" content="MIRAGE LINE: a noon dune-sea solar glider. No fuel and no runway — climb the thermal to charge or dive the mirage gate before the battery dies. 8 sorties, 9 dune basins, 36 mirage gates, 24 thermal columns, 6 oasis strips, 18 solar upgrades, 20 achievements.">
+<style>
+  html, body { margin: 0; padding: 0; background: #0a2036; height: 100%; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { width: min(100vw, 177.78vh); height: auto; display: block; }
+</style>
+</head>
+<body>
+<!-- MIRAGE LINE — the best flight game is a noon choice: sunshine is fuel, altitude is
+     money, and every gate asks whether to climb the thermal and charge slowly or dive
+     fast and cook the motor. Chase view over apricot dunes, salt mirrors and oasis
+     palms; seven live gauges, sortie checklist, radio tower and a landing debrief.
+     Controls: arrows/WASD roll and pitch, Shift/Ctrl throttle, F flaps, G gear,
+     B brake, Space drop crate, C cockpit/chase, R restart, P pause, mouse steers. -->
+<canvas id="game" width="1280" height="720"></canvas>
+<noscript>MIRAGE LINE needs JavaScript: a solar glider, 36 mirage gates, 24 thermals, one battery.</noscript>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
