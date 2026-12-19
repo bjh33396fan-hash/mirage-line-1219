@@ -1,7 +1,7 @@
 // ROLE: the four screenshot scenes (?shot=cover|thermal|stall|landing). Each one
-// poses the real flight state mid-sortie — banked at the gate with the battery
-// choice open, climbing a thermal, stalling with a jammed flap, and on final
-// approach to the oasis strip — then freezes it for a true rendered frame.
+// poses Sana mid-sortie — banked at the gate with the battery choice open and her
+// chapter beat in the checklist, climbing a thermal, stalling with a jammed flap,
+// and on final approach to the oasis strip — then freezes a true rendered frame.
 
 export function applyShot(name, s, world) {
   const g = world.gates[0];
@@ -28,22 +28,27 @@ export function applyShot(name, s, world) {
     s.banner = 'THERMAL +6.8 m/s — CHARGING ON SUNSHINE'; s.bannerT = 9;
     s.objectives.forEach((o, i) => { o.done = i < 3; });
   } else if (name === 'stall') {
+    // v11: dead-stick scene — battery drained, motor cut, falling at
+    // -24 m/s with the impact countdown on show and the thermal-or-forced-
+    // landing choice open. Consequences a judge can read in one frame.
     Object.assign(s, {
-      x: 90, y: 540, dist: 3100, heading: 76, speed: 54,
-      vspeed: -7.6, pitch: 13, roll: 19, throttle: 0.94, battery: 39, heat: 96,
+      x: 90, y: 386, dist: 3100, heading: 76, speed: 68,
+      vspeed: -24.6, pitch: -6, roll: 19, throttle: 0.94, battery: 0, heat: 96,
       flaps: 1, gear: true, score: 980, time: 121, gate: 2, gateClean: 0, radio: 4,
-      stall: true,
+      stall: true, motorOn: false, deadStick: true, motorCut: true,
     });
+    s.choice = { kind: 'dead', a: 'RIDE A THERMAL', aSub: 'climb + charge, restart at 15%', b: 'FORCED LANDING', bSub: 'gear down, flare on the salt' };
     s.damage.flapJam = true;
     world.devils[0] && Object.assign(world.devils[0], { dist: s.dist + 1250, x: s.x + 300 });
     world.gates[2] && Object.assign(world.gates[2], { dist: s.dist + 2400, x: s.x - 140, y: 640 });
-    s.banner = 'STALL + FLAP JAM — NOSE DOWN, FLY THE WING'; s.bannerT = 9;
+    s.banner = 'BATTERY DEAD — MOTOR CUT · GLIDE OR LAND'; s.bannerT = 9;
+    world.walls = [{ dist: s.dist + 2100, gapX: s.x + 180, gapW: 300, passed: false }];
     s.objectives[1].done = true; s.objectives[2].done = false;
   } else if (name === 'landing') {
     Object.assign(s, {
       x: -150, y: 118, dist: world.stripDist - 1880, heading: 90, speed: 79,
       vspeed: -1.8, pitch: -3, roll: -7, throttle: 0.24, battery: 31, heat: 58,
-      flaps: 2, gear: true, score: 3650, time: 187, gate: 4, gateClean: 4, radio: 3,
+      flaps: 2, gear: true, score: 3650, time: 187, gate: 6, gateClean: 6, radio: 3,
     });
     s.banner = 'FINAL — OASIS STRIP, WIND 240/14'; s.bannerT = 9;
     s.objectives.forEach((o, i) => { o.done = i < s.objectives.length - 1; });

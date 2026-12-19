@@ -2,9 +2,13 @@
 // this directory's game/ folder, plain static files a desktop browser loads offline
 // (game/index.html and its ES modules, no library and no network request). There is no fuel
 // and no runway: climb a thermal column to charge slowly, or dive a mirage gate fast and
-// cook the motor, across 8 sorties, 9 dune basins, 36 mirage gates, 24 thermal columns,
-// 6 oasis strips, 18 solar upgrades and 20 achievements, with stall, battery, motor heat,
-// crosswind, dust devils, flap jams and graded oasis landings. This program hands the game
+// cook the motor. Sana Qadir, ex crop-duster, pollinates a once-in-16-years desert
+// superbloom in twenty noons for the seed co-op, talked down by her father Idris,
+// racing seed-company buyer Vex Marrow for the vaults,
+// across 20 sorties, 20 dune basins, 132 mirage gates, 100 thermal columns, 16 oasis
+// strips, 48 solar upgrades, 50 achievements,
+// with dead-stick glides, stall, battery, motor heat, crosswind, dust devils, flap
+// jams, forced landings, crashes and graded oasis landings. This program hands the game
 // in: it copies game/ and screenshots/ from beside this file to /output and writes
 // /output/dossier.json, the summary the judge reads, with the vendored make.fun library.
 //

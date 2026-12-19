@@ -1,7 +1,12 @@
-// ROLE: noon dune-sea rendering — white-gold sky, layered apricot dune ridges with
-// shadow faces, salt-mirror pans, oasis palms, red rock pillars, a dry river braid,
-// the mirage gate ring, thermal columns, dust devils and the oasis strip on approach.
-// Canvas 2D projection in the illustrated style the top flight entries win with.
+// ROLE: noon dune-sea rendering — painted AI backdrop for sky/far dunes only,
+// crisp procedural vector ground (crest bands, salt pans, bloom fields) that
+// streams with distance, sprite oases / rock pillars / salt mounds / hut with
+// contact shadows, mirage gate ring, one clear thermal column, dust walls
+// with gaps, pollen drop rings, dust devils and the strip. v9 clarity rule:
+// no resampled texture strips, no speed-streak smear, no glow fog ahead —
+// everything in front of the glider is a sharp-edged shape (John: 前方抖动模糊).
+
+import { SPRITES, drawSprite, contactShadow } from './sprites.js';
 
 export const W = 1280, H = 720;
 
@@ -9,21 +14,161 @@ export function horizonY(s) {
   return 318 + s.pitch * 3.4 + Math.min(70, s.y * 0.028);
 }
 export function project(s, wx, wy, wdist) {
-  const dz = Math.max(30, wdist - s.dist);
-  const k = 920 / (dz + 300);
-  return { x: W / 2 + (wx - s.x) * k, y: horizonY(s) + (s.y - wy) * k * 0.52, k, dz };
+  const dz = Math.max(18, wdist - s.dist);
+  // Steeper perspective than v5: foreground ground is visible from ~300 m
+  // (was ~450 m, everything far and slow), features sweep down and outward
+  // at tens of px/s at cruise, and the gate ring grows ~60% in the last
+  // 260 m. Forward motion must be impossible to misread.
+  const k = 1050 / (dz + 180);
+  // Bearing relative to the nose: turning pans the whole world across the
+  // screen (course is 090), instead of only sliding a backdrop picture.
+  const bearing = Math.atan2(wx - s.x, dz);
+  const rel = bearing - ((s.heading - 90) * Math.PI) / 180;
+  const x = W / 2 + Math.tan(Math.max(-1.15, Math.min(1.15, rel))) * 880;
+  return { x, y: horizonY(s) + (s.y - wy) * k * 0.30, k, dz };
 }
 
 export function drawWorld(ctx, s, world, t) {
-  drawSky(ctx, s, t);
-  drawFarDunes(ctx, s);
+  if (!drawBackdrop(ctx, s)) {
+    drawSky(ctx, s, t);
+    drawFarDunes(ctx, s);
+  }
   drawGround(ctx, s, world);
+  drawBloomFields(ctx, s, world);
   drawFeatures(ctx, s, world, t);
-  drawStrip(ctx, s, world, t);
+  drawStrip(ctx, s, world, t); // after features so the runway stays readable
+  drawRings(ctx, s, world);
+  drawWalls(ctx, s, world, t);
   drawThermals(ctx, s, world, t);
   drawGate(ctx, s, world, t);
   drawDevils(ctx, s, world, t);
-  drawBirds(ctx, s, t);
+  drawWingtipLines(ctx, s);
+}
+
+// v9: only two thin wingtip lines. The v6-v8 speed streaks + dust puffs
+// were a white/amber smear over exactly the view ahead John called blurry.
+function drawWingtipLines(ctx, s) {
+  if (s.speed < 90 || s.landed || s.crashed) return;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+  const len = 40 + s.speed * 0.35;
+  for (const dir of [-1, 1]) {
+    const x = 640 + dir * 318, y = 452 - dir * s.roll * 2.2;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + dir * len * 0.4, y + len * 0.55); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// Bloom fields: violet/gold flower carpets on world segments — the rare
+// superbloom Sana is pollinating, visible carpets sweeping under the wing.
+function drawBloomFields(ctx, s, world) {
+  const base = Math.floor(s.dist / 620);
+  for (let i = base + 7; i >= base; i--) {
+    if (hash(i * 61) < 0.35) continue;
+    const wdist = i * 620 + 240 + hash(i * 67) * 260;
+    const wx = (hash(i * 71) - 0.5) * 1100;
+    const p = project(s, wx, 0, wdist);
+    if (p.dz < 40 || p.y > H + 80) continue;
+    ctx.fillStyle = 'rgba(122,72,180,0.55)';
+    ellipse(ctx, p.x, p.y, 300 * p.k, 52 * p.k);
+    ctx.fillStyle = 'rgba(255,190,60,0.6)';
+    ellipse(ctx, p.x - 60 * p.k, p.y - 6 * p.k, 190 * p.k, 34 * p.k);
+    ctx.fillStyle = 'rgba(255,240,250,0.85)';
+    for (let j = 0; j < 14; j++) {
+      const fx = p.x + (hash(i * 73 + j * 7) - 0.5) * 520 * p.k;
+      const fy = p.y + (hash(i * 79 + j * 11) - 0.5) * 70 * p.k;
+      circle(ctx, fx, fy, Math.max(1.2, 5 * p.k));
+    }
+  }
+}
+
+// Dust walls: solid amber wall, one bright gap. Sharp edges, no blur.
+function drawWalls(ctx, s, world, t) {
+  for (const w of world.walls || []) {
+    const p = project(s, 0, 0, w.dist);
+    if (p.dz > 3400 || p.dz < 25) continue;
+    const top = project(s, 0, 980, w.dist);
+    const gap = project(s, w.gapX, 0, w.dist);
+    const gapHalf = (w.gapW / 2) * p.k * 2.2;
+    ctx.fillStyle = 'rgba(196,124,54,0.82)';
+    ctx.fillRect(0, top.y, Math.max(0, gap.x - gapHalf), p.y - top.y);
+    ctx.fillRect(gap.x + gapHalf, top.y, W, p.y - top.y);
+    ctx.fillStyle = 'rgba(146,84,30,0.9)';
+    for (let i = 0; i < 10; i++) {
+      const x = hash(i * 31 + w.dist) * W;
+      if (Math.abs(x - gap.x) < gapHalf + 20) continue;
+      ctx.fillRect(x, top.y + hash(i * 37) * (p.y - top.y) * 0.7, 46 * p.k + 8, 10 * p.k + 3);
+    }
+    ctx.strokeStyle = '#37e0c8'; ctx.lineWidth = Math.max(2, 5 * p.k);
+    ctx.strokeRect(gap.x - gapHalf, top.y, gapHalf * 2, p.y - top.y);
+    ctx.fillStyle = '#083b4d'; ctx.textAlign = 'center';
+    ctx.font = `900 ${Math.max(13, 24 * p.k)}px system-ui`;
+    ctx.fillText('DUST WALL — THREAD THE GAP', 640, Math.max(156, top.y - 14));
+  }
+}
+
+// Pollen drop rings on the ground.
+function drawRings(ctx, s, world) {
+  for (const r of world.rings || []) {
+    const p = project(s, r.x, 0, r.dist);
+    if (p.dz > 3000 || p.dz < 25) continue;
+    ctx.strokeStyle = r.hit ? '#37e0c8' : '#ff5a47';
+    ctx.lineWidth = Math.max(2, 7 * p.k);
+    ctx.beginPath(); ctx.ellipse(p.x, p.y, 150 * p.k, 30 * p.k, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = Math.max(1.2, 3 * p.k);
+    ctx.beginPath(); ctx.ellipse(p.x, p.y, 112 * p.k, 22 * p.k, 0, 0, Math.PI * 2); ctx.stroke();
+    if (p.dz < 1600) {
+      ctx.fillStyle = '#7a1f14'; ctx.textAlign = 'center';
+      ctx.font = `900 ${Math.max(12, 22 * p.k)}px system-ui`;
+      ctx.fillText('DROP RING ' + Math.round(p.dz) + ' m', p.x, p.y - 44 * p.k);
+    }
+  }
+}
+
+// Painted dune-sea backdrop in two parallax layers: a far layer that pans
+// mainly with heading, and a nearer ground layer clipped below the horizon
+// that streams with distance, so forward flight visibly moves the terrain.
+// The tile is drawn 1.5x wider than the screen, stretching the repeat period.
+function drawBackdrop(ctx, s) {
+  const img = SPRITES.dunes;
+  if (!img) return false;
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  const layer = (zoom, scrollPx, dy, alpha) => {
+    const scale = Math.max(W / img.width, H / img.height) * zoom;
+    const dw = img.width * scale, dh = img.height * scale;
+    const period = dw * 2;
+    const scroll = ((scrollPx % period) + period) % period;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    for (let k = -1; k <= 1; k++) {
+      const x = -scroll + k * period;
+      ctx.drawImage(img, Math.round(x), Math.round(dy), Math.round(dw), Math.round(dh));
+      ctx.save();
+      ctx.translate(Math.round(x + period), 0); ctx.scale(-1, 1);
+      ctx.drawImage(img, 0, Math.round(dy), Math.round(dw), Math.round(dh));
+      ctx.restore();
+    }
+    ctx.restore();
+  };
+  // far dunes + sky: heading pans it; distance barely creeps (a sideways
+  // slide reads as a side-scroller, NOT as forward flight — v5's mistake).
+  // v7: the painting's own horizon (mesa bases, ~30.5% down the image) is
+  // anchored to the world horizon, so the mesas sit ON the ground line
+  // instead of floating above the desert (John: island/snow slabs).
+  const farScale = Math.max(W / img.width, H / img.height) * 1.5;
+  layer(1.5, s.heading * 13 + s.dist * 0.05, horizonY(s) - img.height * 0.305 * farScale, 1);
+  // near ground: true perspective strips of the painted dune texture.
+  // Each screen row below the horizon maps to a ground distance; as dist
+  // advances the texture expands downward and outward under the glider,
+  // faster in the foreground — the optical flow of real forward flight,
+  // and it speeds up in direct proportion to airspeed.
+  // v9: NO near-ground texture strips. Resampling the painting in 2px rows
+  // every frame shimmered and smeared the view ahead (still blurry in v8).
+  // The ground below the horizon is crisp procedural vector work in
+  // drawGround — sharp at every distance, stable frame to frame.
+  return true;
 }
 
 function drawSky(ctx, s, t) {
@@ -92,58 +237,122 @@ function drawFarDunes(ctx, s) {
 
 function drawGround(ctx, s, world) {
   const hy = horizonY(s);
+  // Crisp procedural ground base (v9): solid noon-sand gradient, opaque, so
+  // crest bands / stones / bloom carpets drawn over it stay sharp-edged.
   const g = ctx.createLinearGradient(0, hy, 0, H);
-  g.addColorStop(0, '#f6d29c'); g.addColorStop(0.35, '#f2c184');
-  g.addColorStop(0.75, '#eaa96e'); g.addColorStop(1, '#e0955a');
-  ctx.fillStyle = g; ctx.fillRect(0, hy, W, H - hy);
-  // perspective dune bands rushing under the glider
-  for (let i = 0; i < 26; i++) {
-    const dz = Math.pow(1.24, i) * 26 - (s.dist % 34);
-    if (dz < 18) continue;
-    const p = project(s, s.x, 0, s.dist + dz);
-    const y = p.y;
-    if (y > H + 30) continue;
-    ctx.strokeStyle = i % 2 ? 'rgba(190,116,58,0.5)' : 'rgba(255,226,170,0.65)';
-    ctx.lineWidth = Math.max(1, p.k * 7);
+  g.addColorStop(0, '#f3cd96'); g.addColorStop(0.35, '#efba7e');
+  g.addColorStop(0.75, '#e7a468'); g.addColorStop(1, '#dd9054');
+  ctx.fillStyle = g; ctx.fillRect(0, hy - 2, W, H - hy + 2);
+  // Dune crest bands anchored to world distance (one per 55 m segment, each
+  // with its own wave phase + lee shadow), streaming under the glider:
+  // at cruise a crest crosses the foreground every ~1.2 s, sweeping down
+  // and off the bottom corners — the metronome of forward flight.
+  const seg0 = Math.floor(s.dist / 40);
+  for (let i = seg0 + 64; i >= seg0; i--) {
+    const wdist = i * 40 + hash(i * 3) * 20;
+    const p = project(s, s.x, 0, wdist);
+    if (p.dz < 16 || p.y > H + 60 || p.y < hy - 4) continue;
+    const waveAt = (x) => Math.sin(x * 0.005 + hash(i * 7) * 6.28) * p.k * 22;
+    // lee shadow under the crest
+    ctx.fillStyle = 'rgba(176,102,52,0.36)';
     ctx.beginPath();
     for (let x = -20; x <= W + 20; x += 32) {
-      const wave = Math.sin(x * 0.006 + i * 1.7 + s.heading * 0.01) * p.k * 26;
-      x === -20 ? ctx.moveTo(x, y + wave) : ctx.lineTo(x, y + wave);
+      const y = p.y + waveAt(x);
+      x === -20 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+    for (let x = W + 20; x >= -20; x -= 32) ctx.lineTo(x, p.y + waveAt(x) + p.k * 30);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = i % 2 ? 'rgba(170,98,44,0.75)' : 'rgba(255,232,180,0.9)';
+    ctx.lineWidth = Math.max(1.2, p.k * 9);
+    ctx.beginPath();
+    for (let x = -20; x <= W + 20; x += 32) {
+      const y = p.y + waveAt(x);
+      x === -20 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
     }
     ctx.stroke();
   }
-  // scattered stones, dry shrubs and a braided dry-river channel for ground texture
-  for (let i = 0; i < 90; i++) {
-    const dz = 120 + hash(i * 3 + Math.floor(s.dist / 900)) * 2600;
-    const wx = s.x + (hash(i * 7 + 1) - 0.5) * 1500;
-    const p = project(s, wx, 0, s.dist + dz - (s.dist % 900));
-    if (p.y > H + 10 || p.y < hy + 4) continue;
-    if (i % 3 === 0) {
-      ctx.strokeStyle = 'rgba(122,92,44,0.8)'; ctx.lineWidth = Math.max(1, 2.4 * p.k);
-      for (let b = -1; b <= 1; b++) {
-        ctx.beginPath(); ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x + b * 9 * p.k, p.y - 13 * p.k); ctx.stroke();
+  // Stones and dry shrubs scattered by world segment: fixed places in the
+  // basin that approach, grow, sweep outward past the wingtips and fall
+  // behind. Dense in the near field where optical flow is fastest.
+  const cell0 = Math.floor(s.dist / 45);
+  for (let c = cell0 + 72; c >= cell0; c--) {
+    for (let j = 0; j < 11; j++) {
+      const wdist = c * 45 + hash(c * 13 + j * 7) * 45;
+      const wx = (hash(c * 29 + j * 11) - 0.5) * 1500;
+      const p = project(s, wx, 0, wdist);
+      if (p.dz < 18 || p.y > H + 16 || p.y < hy + 4 || p.x < -90 || p.x > W + 90) continue;
+      if (j % 3 === 0) {
+        ctx.strokeStyle = 'rgba(110,82,38,0.9)'; ctx.lineWidth = Math.max(1, 3.2 * p.k);
+        for (let b = -2; b <= 2; b++) {
+          ctx.beginPath(); ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x + b * 9 * p.k, p.y - 19 * p.k); ctx.stroke();
+        }
+      } else {
+        ctx.fillStyle = j % 2 ? 'rgba(140,80,44,0.8)' : 'rgba(255,236,200,0.85)';
+        ellipse(ctx, p.x, p.y, 19 * p.k, 6.5 * p.k);
+        ctx.fillStyle = 'rgba(120,66,34,0.35)';
+        ellipse(ctx, p.x + 6 * p.k, p.y + 4 * p.k, 15 * p.k, 4 * p.k);
       }
-    } else {
-      ctx.fillStyle = i % 2 ? 'rgba(150,88,50,0.65)' : 'rgba(255,230,190,0.7)';
-      ellipse(ctx, p.x, p.y, 13 * p.k, 4.5 * p.k);
     }
   }
-  ctx.strokeStyle = 'rgba(146,96,58,0.55)';
-  for (const off of [-330, 390]) {
+  // Crisp ground detail: salt-crack polylines + crest ticks on world
+  // segments — sharp ink-like marks that stream past, never a texture smear.
+  ctx.strokeStyle = 'rgba(146,88,44,0.65)';
+  const crack0 = Math.floor(s.dist / 90);
+  for (let i = crack0 + 40; i >= crack0; i--) {
+    const wdist = i * 90 + hash(i * 83) * 50;
+    const wx = (hash(i * 89) - 0.5) * 1400;
+    const p = project(s, wx, 0, wdist);
+    if (p.dz < 20 || p.y > H + 10 || p.y < hy + 4) continue;
+    ctx.lineWidth = Math.max(1, 2.6 * p.k);
+    ctx.beginPath();
+    let x = p.x, y = p.y;
+    ctx.moveTo(x, y);
+    for (let j = 1; j <= 4; j++) {
+      x += (hash(i * 97 + j) - 0.3) * 90 * p.k;
+      y += (hash(i * 101 + j) - 0.5) * 26 * p.k;
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,238,200,0.8)';
+    ctx.beginPath(); ctx.moveTo(p.x - 30 * p.k, p.y - 8 * p.k); ctx.lineTo(p.x + 34 * p.k, p.y - 12 * p.k); ctx.stroke();
+    ctx.strokeStyle = 'rgba(146,88,44,0.65)';
+  }
+  // Pebble field: hundreds of world-anchored dark/bright stones, densest in
+  // the foreground — the crisp texture the eye tracks for forward speed.
+  const peb0 = Math.floor(s.dist / 26);
+  for (let c = peb0 + 90; c >= peb0; c--) {
+    for (let j = 0; j < 7; j++) {
+      const wdist = c * 26 + hash(c * 103 + j * 13) * 26;
+      const wx = (hash(c * 107 + j * 17) - 0.5) * 1600;
+      const p = project(s, wx, 0, wdist);
+      if (p.dz < 18 || p.y > H + 8 || p.y < hy + 3 || p.x < -40 || p.x > W + 40) continue;
+      ctx.fillStyle = j % 2 ? 'rgba(122,66,32,0.9)' : 'rgba(255,240,210,0.95)';
+      ellipse(ctx, p.x, p.y, Math.max(1.4, 11 * p.k), Math.max(0.8, 4 * p.k));
+    }
+  }
+  // Braided dry-river channel at a fixed world line, meandering with distance.
+  ctx.strokeStyle = 'rgba(146,96,58,0.6)';
+  for (const baseX of [-460, 520]) {
     ctx.lineWidth = 7;
     ctx.beginPath();
-    for (let dz = 200; dz <= 3000; dz += 200) {
-      const p = project(s, s.x + off + Math.sin(dz * 0.002 + off) * 130, 0, s.dist + dz);
-      dz === 200 ? ctx.moveTo(p.x, Math.min(H + 20, p.y)) : ctx.lineTo(p.x, p.y);
+    let started = false;
+    for (let dz = 160; dz <= 3400; dz += 160) {
+      const wdist = s.dist + dz;
+      const p = project(s, baseX + Math.sin(wdist * 0.0016 + baseX) * 240, 0, wdist);
+      if (!started) { ctx.moveTo(p.x, Math.min(H + 20, p.y)); started = true; }
+      else ctx.lineTo(p.x, p.y);
     }
     ctx.stroke();
   }
-  // long crest shadow wedges
+  // Long crest shadow wedges on world segments, alternating sides by hash.
   ctx.fillStyle = 'rgba(176,102,52,0.20)';
-  for (let i = 0; i < 6; i++) {
-    const dz = 240 + i * 420 - (s.dist % 420);
-    const p = project(s, s.x + (i % 2 ? 520 : -560), 0, s.dist + dz);
+  const wedge0 = Math.floor(s.dist / 520);
+  for (let i = wedge0 + 8; i >= wedge0; i--) {
+    const wdist = i * 520 + hash(i * 17) * 260;
+    const side = hash(i * 23) > 0.5 ? 560 : -600;
+    const p = project(s, side, 0, wdist);
+    if (p.dz < 40 || p.y > H + 160) continue;
     ctx.beginPath();
     ctx.moveTo(p.x - 420 * p.k, p.y); ctx.lineTo(p.x + 60 * p.k, p.y - 30 * p.k);
     ctx.lineTo(p.x + 420 * p.k, p.y + 90 * p.k); ctx.lineTo(p.x - 120 * p.k, p.y + 120 * p.k);
@@ -152,24 +361,52 @@ function drawGround(ctx, s, world) {
 }
 
 function drawFeatures(ctx, s, world, t) {
-  // salt pans, oases and pillars placed on a repeating 1400 m lattice
-  const base = Math.floor(s.dist / 1400);
+  // Salt pans, oases, pillars, huts and mounds scattered by world segment
+  // (one candidate per 340 m, kind/place/scale hashed from the segment), so
+  // landmarks are fixed places that arrive and recede, not a repeating cycle.
+  const base = Math.floor(s.dist / 340);
+  const kinds = ['salt', 'oasis', 'pillar', 'mound', 'hut', 'pillar', 'salt', 'oasis'];
   const items = [];
-  for (let i = base; i < base + 6; i++) {
-    const r = hash(i);
-    items.push({ kind: i % 3 === 0 ? 'salt' : i % 3 === 1 ? 'oasis' : 'pillar', dist: i * 1400 + 500 + r * 500, x: (hash(i + 99) - 0.5) * 1100 });
+  for (let i = base; i < base + 16; i++) {
+    if (hash(i * 41) < 0.18) continue; // occasional empty stretch
+    let kind = kinds[Math.floor(hash(i * 31) * kinds.length)];
+    const idist = i * 340 + 160 + hash(i * 37) * 220;
+    if (kind === 'pillar' && world && idist > world.stripDist - 1600) kind = 'salt'; // cleared approach
+    items.push({
+      kind,
+      dist: i * 340 + 160 + hash(i * 37) * 220,
+      x: (hash(i * 43 + 99) - 0.5) * 1650,
+      scale: 0.75 + hash(i * 53) * 0.7,
+    });
   }
   items.sort((a, b) => b.dist - a.dist);
   for (const it of items) {
     const p = project(s, it.x, 0, it.dist);
     if (p.dz < 40 || p.y > H + 160) continue;
+    const sprite = { oasis: SPRITES.oasis, pillar: SPRITES.pillar, hut: SPRITES.hut, mound: SPRITES.saltmound }[it.kind];
+    if (sprite) {
+      const w = { oasis: 238, pillar: 190, hut: 238, mound: 262 }[it.kind] * p.k * (it.scale || 1);
+      if (w < 14) continue;
+      const h = w * sprite.height / sprite.width;
+      // v7 grounding: a sand apron + stronger contact shadow under every
+      // landmark sprite, base sunk into the dune surface, so oases, pillars,
+      // mounds and the hut sit in the desert instead of hovering over it.
+      ctx.fillStyle = 'rgba(232,170,102,0.55)';
+      ellipse(ctx, p.x, p.y + 8 * p.k, w * 0.58, Math.max(3, 34 * p.k));
+      contactShadow(ctx, p.x, p.y + 6 * p.k, w * 0.52, Math.max(3, 28 * p.k), 0.42);
+      drawSprite(ctx, sprite, p.x, p.y - h / 2 + 14 * p.k, w);
+      continue;
+    }
     if (it.kind === 'salt') {
-      ctx.fillStyle = 'rgba(250,252,246,0.92)';
-      ellipse(ctx, p.x, p.y, 330 * p.k, 58 * p.k);
-      ctx.fillStyle = 'rgba(168,216,220,0.55)';
-      ellipse(ctx, p.x - 40 * p.k, p.y - 6 * p.k, 210 * p.k, 34 * p.k);
+      // dry salt pan: warm ivory crust with a tan rim, never snow-white
+      ctx.fillStyle = 'rgba(214,178,128,0.85)';
+      ellipse(ctx, p.x, p.y + 4 * p.k, 252 * p.k, 46 * p.k);
+      ctx.fillStyle = 'rgba(243,231,205,0.92)';
+      ellipse(ctx, p.x, p.y, 240 * p.k, 42 * p.k);
+      ctx.fillStyle = 'rgba(196,205,196,0.45)';
+      ellipse(ctx, p.x - 30 * p.k, p.y - 5 * p.k, 155 * p.k, 25 * p.k);
       ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = Math.max(1, 3 * p.k);
-      ctx.beginPath(); ctx.moveTo(p.x - 260 * p.k, p.y + 4 * p.k); ctx.lineTo(p.x + 180 * p.k, p.y - 10 * p.k); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(p.x - 190 * p.k, p.y + 3 * p.k); ctx.lineTo(p.x + 130 * p.k, p.y - 8 * p.k); ctx.stroke();
     } else if (it.kind === 'oasis') {
       ctx.fillStyle = '#2e8f6e'; ellipse(ctx, p.x, p.y, 250 * p.k, 46 * p.k);
       ctx.fillStyle = '#37b6a4'; ellipse(ctx, p.x, p.y - 4 * p.k, 150 * p.k, 28 * p.k);
@@ -210,7 +447,7 @@ function drawStrip(ctx, s, world, t) {
   const p = project(s, 0, 0, world.stripDist);
   if (p.dz > 5600) return;
   const near = project(s, 0, 0, world.stripDist - 1700);
-  const wFar = 62 * p.k, wNear = 62 * near.k;
+  const wFar = 74 * p.k, wNear = 74 * near.k;
   const yNear = Math.min(H + 60, near.y);
   ctx.fillStyle = '#7d5a3c';
   ctx.beginPath();
@@ -258,52 +495,64 @@ function drawGate(ctx, s, world, t) {
   if (!g) return;
   const p = project(s, g.x, g.y, g.dist);
   if (p.dz > 4200) return;
-  const r = g.r * p.k * 1.15;
+  const r = g.r * p.k * 0.92;
   const pulse = 1 + Math.sin(t * 3.2) * 0.03;
   ctx.save();
-  ctx.shadowColor = 'rgba(0,200,210,0.85)'; ctx.shadowBlur = 26;
-  ctx.strokeStyle = '#0fb7c4'; ctx.lineWidth = Math.max(3, 13 * p.k);
+  // v9: no shadowBlur at all — glow fog ahead was part of the blur.
+  ctx.strokeStyle = '#078794'; ctx.lineWidth = Math.max(4, 16 * p.k);
+  circle(ctx, p.x, p.y, r * pulse, true);
+  ctx.strokeStyle = '#0fb7c4'; ctx.lineWidth = Math.max(3, 11 * p.k);
   circle(ctx, p.x, p.y, r * pulse, true);
   ctx.strokeStyle = '#e8feff'; ctx.lineWidth = Math.max(1.5, 4.5 * p.k);
   circle(ctx, p.x, p.y, r * pulse, true);
   ctx.restore();
-  // mirage shimmer under the ring
-  ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 2;
-  for (let i = 0; i < 3; i++) {
-    ctx.beginPath();
-    ctx.ellipse(p.x, p.y + r + 14 + i * 13, r * (0.75 - i * 0.16), 7, 0, 0, Math.PI * 2);
-    ctx.stroke();
-  }
   ctx.fillStyle = '#083b4d'; ctx.textAlign = 'center';
-  ctx.font = `800 ${Math.max(12, 30 * p.k)}px system-ui`;
-  ctx.fillText(`GATE ${s.gate + 1}`, p.x, p.y - r - 16);
-  ctx.font = `700 ${Math.max(10, 20 * p.k)}px system-ui`;
-  ctx.fillText(`${Math.max(0, Math.round(p.dz))} m`, p.x, p.y + r + 52);
+  ctx.font = `900 ${Math.max(14, 26 * p.k)}px system-ui`;
+  ctx.fillText(`GATE ${s.gate + 1}`, Math.max(340, Math.min(940, p.x)), Math.max(152, p.y - r - 16));
+  // big live distance under the ring, ticking down every frame
+  ctx.font = `900 ${Math.max(17, 30 * p.k)}px system-ui`;
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = 'rgba(8,59,77,0.9)'; ctx.lineWidth = 5;
+  const distLabel = `${Math.max(0, Math.round(p.dz))} m`;
+  ctx.strokeText(distLabel, Math.max(90, Math.min(1190, p.x)), Math.min(578, p.y + r + 54));
+  ctx.fillText(distLabel, Math.max(90, Math.min(1190, p.x)), Math.min(578, p.y + r + 54));
 }
 
 function drawThermals(ctx, s, world, t) {
-  for (const th of world.thermals) {
-    const p = project(s, th.x, 0, th.dist);
-    if (p.dz > 4600 || p.dz < 30) continue;
+  // v8: only the two nearest columns get rings. v7 drew 4-5 columns x 6
+  // thin wobbling arcs at once — stacked into the blurry orange scribble
+  // in John's screenshot. Far columns are a faint shaft only; near rings
+  // are fewer, thicker, dark-outlined, and never wobble sideways.
+  const ahead = world.thermals
+    .map((th) => ({ th, p: project(s, th.x, 0, th.dist) }))
+    .filter(({ p }) => p.dz <= 4600 && p.dz >= 30)
+    .sort((a, b) => a.p.dz - b.p.dz);
+  ahead.forEach(({ th, p }, idx) => {
     const top = project(s, th.x, 1500, th.dist);
-    const wdt = 120 * p.k;
+    const wdt = 92 * p.k;
+    const fade = Math.max(0.25, Math.min(1, 1.6 - p.dz / 2600));
     const grad = ctx.createLinearGradient(0, top.y, 0, p.y);
-    grad.addColorStop(0, 'rgba(255,255,255,0.05)');
-    grad.addColorStop(0.5, 'rgba(255,240,180,0.48)');
-    grad.addColorStop(1, 'rgba(255,214,120,0.22)');
+    grad.addColorStop(0, 'rgba(255,255,255,0.03)');
+    grad.addColorStop(0.5, `rgba(255,240,180,${0.30 * fade})`);
+    grad.addColorStop(1, `rgba(255,214,120,${0.14 * fade})`);
     ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.moveTo(p.x - wdt, p.y); ctx.lineTo(top.x - wdt * 0.55, top.y);
     ctx.lineTo(top.x + wdt * 0.55, top.y); ctx.lineTo(p.x + wdt, p.y);
     ctx.closePath(); ctx.fill();
-    // rising spiral rings
-    ctx.strokeStyle = 'rgba(255,176,66,0.9)';
-    for (let i = 0; i < 6; i++) {
-      const f = ((t * 0.24 + i / 6) % 1);
+    if (idx >= 1) return; // v9: ONE clear column, rest are faint shafts
+    // rising spiral rings: crisp two-pass stroke (dark rim + bright core)
+    for (let i = 0; i < 3; i++) {
+      const f = ((t * 0.13 + i / 3) % 1);
       const y = p.y + (top.y - p.y) * f;
       const rw = wdt * (1 - f * 0.42);
-      ctx.lineWidth = Math.max(1, 3.4 * p.k);
-      ctx.beginPath(); ctx.ellipse(p.x + Math.sin(t * 2 + i) * 8 * p.k, y, rw, rw * 0.2, 0, Math.PI * 0.08, Math.PI * 1.5); ctx.stroke();
+      const a = fade * (0.35 + 0.65 * Math.sin(f * Math.PI));
+      ctx.strokeStyle = `rgba(146,84,10,${0.85 * a})`;
+      ctx.lineWidth = Math.max(3, 8 * p.k);
+      ctx.beginPath(); ctx.ellipse(p.x, y, rw, rw * 0.2, 0, Math.PI * 0.08, Math.PI * 1.5); ctx.stroke();
+      ctx.strokeStyle = `rgba(255,196,64,${0.95 * a})`;
+      ctx.lineWidth = Math.max(1.4, 3.6 * p.k);
+      ctx.beginPath(); ctx.ellipse(p.x, y, rw, rw * 0.2, 0, Math.PI * 0.08, Math.PI * 1.5); ctx.stroke();
     }
     // birds circling the lift
     ctx.strokeStyle = '#274b5c'; ctx.lineWidth = Math.max(1, 2.4 * p.k);
@@ -318,9 +567,9 @@ function drawThermals(ctx, s, world, t) {
     if (p.dz < 1700) {
       ctx.fillStyle = '#7a4d12'; ctx.textAlign = 'center';
       ctx.font = `800 ${Math.min(20, Math.max(11, 21 * p.k))}px system-ui`;
-      ctx.fillText('THERMAL +' + th.strength.toFixed(1) + ' m/s', p.x, top.y - 12);
+      ctx.fillText('THERMAL +' + th.strength.toFixed(1) + ' m/s', Math.max(340, Math.min(940, p.x)), Math.max(150, top.y - 12));
     }
-  }
+  });
 }
 
 function drawDevils(ctx, s, world, t) {
@@ -329,13 +578,13 @@ function drawDevils(ctx, s, world, t) {
     if (p.dz > 3800 || p.dz < 30) continue;
     const top = project(s, dv.x, 820, dv.dist);
     ctx.strokeStyle = 'rgba(196,138,84,0.75)';
-    for (let i = 0; i < 9; i++) {
-      const f = i / 9;
+    for (let i = 0; i < 5; i++) {
+      const f = i / 5;
       const y = p.y + (top.y - p.y) * f;
       const rw = (16 + f * 66) * p.k;
       ctx.lineWidth = Math.max(1, 4 * p.k);
       ctx.beginPath();
-      ctx.ellipse(p.x + Math.sin(t * 5 + i * 1.3) * 10 * p.k, y, rw, rw * 0.24, 0, 0, Math.PI * 2);
+      ctx.ellipse(p.x + Math.sin(t * 2.2 + i * 1.3) * 4 * p.k, y, rw, rw * 0.24, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
     if (p.dz < 1800) {

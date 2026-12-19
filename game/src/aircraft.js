@@ -1,20 +1,35 @@
-// ROLE: the coral solar glider, drawn big in chase view — long solar-cell wings with
-// visible grid, tapered fuselage, glass canopy with pilot, T-tail, blurred prop,
-// flaps and gear that move with state, and a soft shadow racing over the dunes.
+// ROLE: the coral solar glider, drawn big in chase view — one crisp
+// AI-generated sprite (solar-cell wings, glass canopy, pilot Sana, MIRAGE-1
+// lettering) rotated by live roll so bank is exact, prop disc and ground
+// shadow; code-drawn glider remains as fallback while assets load.
+
+import { SPRITES, drawSprite, contactShadow } from './sprites.js';
 
 export function drawAircraft(ctx, s, t) {
-  const cx = 640, cy = 452 + Math.sin(t * 1.7) * 4 - s.pitch * 1.6;
-  // ground shadow
+  // the airframe itself answers the throttle: nose rises and the whole
+  // glider trembles harder as speed builds, so W is felt, not just read
+  // v8: 43/47 Hz tremble aliased against the 60 fps frame clock into a
+  // visible jitter; low-frequency, sub-pixel now — the world stays still.
+  // v9: zero airframe tremble — John still saw jitter in v8. Only a slow
+  // breathing bob; the world and the glider are rock stable.
+  const cx = 640;
+  // Crashed: the wreck settles low in frame, tipped on a wingtip (roll is
+  // driven to ~52° by stepFlight), dust billowing out from under it.
+  const crashDrop = s.crashed ? Math.min(1, (s.crashT || 0) * 2.2) * 74 : 0;
+  const cy = 452 + Math.sin(t * 1.7) * 3 - s.pitch * 1.6 - s.throttle * 7 + crashDrop;
+  if (s.crashed) drawCrashDust(ctx, s, cx, cy + 96);
+  // ground shadow racing over the dunes
   const shY = Math.min(694, cy + 150 + s.y * 0.05);
-  ctx.fillStyle = 'rgba(120,62,28,0.30)';
-  ctx.beginPath(); ctx.ellipse(cx + 26, shY, 250, 20, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = 'rgba(120,62,28,0.18)';
-  ctx.beginPath(); ctx.ellipse(cx + 26, shY, 330, 30, 0, 0, Math.PI * 2); ctx.fill();
+  contactShadow(ctx, cx + 26, shY, 330, 34, 0.36);
 
+  if (drawGliderSprite(ctx, s, t, cx, cy)) {
+    drawVortices(ctx, s, cx, cy);
+    return;
+  }
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate((s.roll * Math.PI) / 180 * 0.82);
-  if (s.stall) ctx.translate(Math.sin(t * 41) * 2.4, Math.cos(t * 37) * 2);
+  if (s.stall) ctx.translate(Math.sin(t * 23) * 2.0, Math.cos(t * 21) * 1.6);
 
   drawWing(ctx, s, -1, t);
   drawWing(ctx, s, 1, t);
@@ -22,6 +37,56 @@ export function drawAircraft(ctx, s, t) {
   drawFuselage(ctx, s, t);
   ctx.restore();
 
+  drawVortices(ctx, s, cx, cy);
+}
+
+function drawGliderSprite(ctx, s, t, cx, cy) {
+  const pose = SPRITES.gliderLevel;
+  if (!pose) return false;
+  // Big in frame like the previous season's top covers (~55% of width),
+  // slight camera push-in with airspeed.
+  const w = 704 * (1 + Math.max(0, s.speed - 140) * 0.00055);
+  ctx.save();
+  ctx.translate(cx, cy - 18);
+  ctx.rotate((s.roll * Math.PI) / 180 * 0.92);
+  if (s.stall) ctx.translate(Math.sin(t * 23) * 2.0, Math.cos(t * 21) * 1.6);
+  drawSprite(ctx, pose, 0, 0, w);
+  // pusher prop disc at the tail, below the fuselage
+  const px = 0, py = 118;
+  ctx.fillStyle = `rgba(240,248,255,${0.06 + s.throttle * 0.12})`;
+  ctx.beginPath(); ctx.ellipse(px, py, 46, 15, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = `rgba(50,60,70,${0.25 + s.throttle * 0.4})`; ctx.lineWidth = 4;
+  const a = t * (8 + s.throttle * 52);
+  for (const off of [0, Math.PI]) {
+    ctx.beginPath(); ctx.moveTo(px, py);
+    ctx.lineTo(px + Math.cos(a + off) * 44, py + Math.sin(a + off) * 14); ctx.stroke();
+  }
+  if (s.damage.flapJam) {
+    ctx.fillStyle = '#ffd23e'; ctx.font = '800 16px system-ui'; ctx.textAlign = 'center';
+    ctx.fillText('⚠ FLAP JAM', 170, 128);
+  }
+  ctx.restore();
+  return true;
+}
+
+// Dust and grit thrown up by the impact, expanding and fading over ~2 s.
+function drawCrashDust(ctx, s, cx, cy) {
+  const ct = s.crashT || 0;
+  for (let i = 0; i < 26; i++) {
+    const seed = Math.sin(i * 127.1) * 43758.5453;
+    const frac = seed - Math.floor(seed);
+    const ang = frac * Math.PI * 2;
+    const spread = 40 + ct * (150 + frac * 260);
+    const x = cx + Math.cos(ang) * spread * 1.7;
+    const y = cy + Math.sin(ang) * spread * 0.32 - ct * 26 * frac;
+    const r = 16 + frac * 42 + ct * 30;
+    const alpha = Math.max(0, 0.34 - ct * 0.15) * (0.5 + frac * 0.5);
+    ctx.fillStyle = i % 3 ? `rgba(216,178,128,${alpha})` : `rgba(120,105,92,${alpha})`;
+    ctx.beginPath(); ctx.ellipse(x, y, r * 1.5, r * 0.62, 0, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+function drawVortices(ctx, s, cx, cy) {
   // wingtip vortices when pulling hard
   if (Math.abs(s.roll) > 18 || s.pitch > 9) {
     ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 3;

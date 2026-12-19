@@ -23,9 +23,9 @@ export function initAudio() {
 
 export function updateAudio(s) {
   if (!ac) return;
-  motor.frequency.value = 55 + s.throttle * 130;
+  motor.frequency.value = 50 + s.throttle * 175;
   motorGain.gain.value = 0.012 + s.throttle * 0.035;
-  windGain.gain.value = Math.min(0.05, s.speed / 4200);
+  windGain.gain.value = Math.min(0.075, s.speed / 2900);
 }
 
 export function chime() { tone(880, 0.16, 'sine', 0.08); setTimeout(() => tone(1318, 0.22, 'sine', 0.08), 90); }
